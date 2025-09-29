@@ -1,0 +1,100 @@
+from pyspark.sql import SparkSession 
+from pyspark.sql.functions import col, avg, min, max, year, to_date, regexp_replace
+
+Explicación:
+Importa SparkSession para crear la sesión de Spark.
+Importa funciones de Spark SQL para manipular y transformar los datos:
+col: hace referencia a una columna del DataFrame.
+avg, min, max: funciones de agregación para cálculos estadísticos.
+year, to_date: para extraer el año y convertir cadenas a fecha.
+regexp_replace: permite limpiar cadenas usando expresiones regulares.
+
+# 1. Crear la sesión de Spark
+spark = SparkSession.builder.appName("BatchProcessing").getOrCreate()
+
+Explicacion: 
+Inicializa una sesión de Spark llamada "BatchProcessing".
+Necesaria para leer, procesar y guardar datos.
+
+# 2. Cargar el dataset
+df = spark.read.option("header", "true").option("inferSchema", "true").csv("Tasa_de_Cambio_Representativa_del_Mercado-_TRM_20250929.csv")
+
+Explicacion:
+Lee un archivo CSV en un DataFrame.
+header="true": la primera fila contiene los nombres de columnas.
+inferSchema="true": Spark infiere automáticamente el tipo de dato de cada columna.
+
+# 3. Mostrar estructura y primeras filas  
+df.printSchema()
+df.show(5)
+
+Explicacion: 
+printSchema(): muestra las columnas y sus tipos de datos.
+show(5): muestra las primeras 5 filas para verificar los datos cargados.
+
+# 4. Quitar duplicados y nulos
+df_clean = df.dropDuplicates().na.drop()
+
+Explicacion: 
+dropDuplicates(): elimina filas repetidas.
+na.drop(): elimina filas con valores nulos en cualquier columna.
+Resultado: un DataFrame limpio listo para análisis.
+
+# 5. Limpiar la columna VALOR (quitar $ y comas) y convertir a float
+df_clean = df_clean.withColumn("VALOR_NUM", regexp_replace(col("VALOR"), "[$,]", "").cast("double"))
+
+Explicacion: 
+regexp_replace(col("VALOR"), "[$,]", ""): quita signos de dólar y comas de la columna VALOR.
+cast("double"): convierte la columna limpia a tipo numérico (decimal).
+withColumn("VALOR_NUM", ...): crea una nueva columna VALOR_NUM con los valores numéricos listos para cálculo.
+
+# 6. Convertir la columna VIGENCIADESDE a tipo fecha
+df_clean = df_clean.withColumn("fecha", to_date(col("VIGENCIADESDE"), "dd/MM/yyyy"))
+
+Explicacion: 
+to_date(..., "dd/MM/yyyy"): convierte la columna VIGENCIADESDE de texto a formato fecha.
+Se crea la columna fecha para facilitar análisis temporal.
+
+# 7. Extraer el año
+df_clean = df_clean.withColumn("year", year(col("fecha")))
+
+Explicacion: 
+year(col("fecha")): extrae el año de la columna fecha.
+Se crea la columna year para agrupar datos por año.
+
+# 8. Calcular estadísticas por año
+stats = df_clean.groupBy("year").agg(
+    avg("VALOR_NUM").alias("promedio_tasa"),
+    min("VALOR_NUM").alias("min_tasa"),
+    max("VALOR_NUM").alias("max_tasa")
+)
+Explicacion: 
+groupBy("year"): agrupa los datos por año.
+agg(...): calcula agregados por grupo:
+avg("VALOR_NUM"): promedio de la tasa.
+min("VALOR_NUM"): valor mínimo.
+max("VALOR_NUM"): valor máximo.
+.alias("..."): renombra las columnas resultantes.
+
+# 9. Mostrar resultados
+stats.show()
+
+Explicacion: 
+Muestra en consola las estadísticas calculadas por año.
+Útil para verificar los resultados antes de guardarlos.
+
+# 10. Guardar los resultados
+df_clean.write.mode("overwrite").parquet("resultados/df_clean_parquet")
+stats.write.mode("overwrite").option("header", "true").csv("resultados/estadisticas_csv")
+
+Explicacion:
+df_clean.write.parquet(...): guarda el DataFrame limpio en formato Parquet (eficiente y comprimido).
+stats.write.csv(...): guarda las estadísticas por año en CSV con encabezados.
+mode("overwrite"): sobrescribe cualquier archivo existente en la ruta de salida.
+
+# 11.  spark.stop()
+
+Explicacion:
+Cierra la sesión de Spark y libera recursos de la máquina.
+
+
